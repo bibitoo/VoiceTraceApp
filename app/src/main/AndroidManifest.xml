@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- 同签名共享登录：读取捷兔社区 App 的 JetDeskSessionProvider 需要的签名级权限 -->
+    <uses-permission android:name="cn.jetool.jetdesk.permission.READ_SESSION" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- 同签名共享登录：Android 11+ 的包可见性会让 Provider 解析不到 -->
+        <package android:name="com.jetdesk.community" />
+        <package android:name="cn.jetool.commune" />
+        <provider android:authorities="cn.jetool.commune.jetdesk.session" />
+        <provider android:authorities="com.jetdesk.community.jetdesk.session" />
+    </queries>
+
+    <application
+        android:name=".TeleprompterApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/Theme.TeleprompterApp">
+
+        <activity
+            android:name=".HomeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".MainActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/home_teleprompter_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ScriptsActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/scripts_title" />
+
+        <activity
+            android:name=".RecordingsActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/recordings_title" />
+
+        <activity
+            android:name=".WarmupActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/warmup_title" />
+
+        <activity
+            android:name=".MemoryActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/memory_title" />
+
+        <activity
+            android:name=".AccentActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/accent_title" />
+
+        <activity
+            android:name=".RoleplayActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:label="@string/roleplay_title" />
+
+        <activity
+            android:name=".CoachActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/coach_title" />
+
+        <activity
+            android:name=".PostureActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/posture_title" />
+
+        <activity
+            android:name=".TrainingActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/training_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ReadAlongActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/readalong_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".PlanActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/plan_title" />
+
+        <activity
+            android:name=".TrackingActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/tracking_title" />
+
+        <activity
+            android:name="cn.jetool.jetdesk.discovery.JetDeskLoginActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/settings_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".TeleprompterActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.TeleprompterApp.Black" />
+    </application>
+
+</manifest>

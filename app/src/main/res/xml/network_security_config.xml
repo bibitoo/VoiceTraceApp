@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  局域网自建服务（VoiceTrace / CosyVoice）常用自签名证书：
+  - 允许明文 http，方便没开 HTTPS 时直接用；
+  - 额外信任「用户安装的 CA」，这样把 certs/ca.crt 装进手机后，
+    https://192.168.0.14:39200 也能被 App 正常访问（Android 7+ 默认不信任用户 CA）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
