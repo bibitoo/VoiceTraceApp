@@ -34,6 +34,8 @@ object JetDeskBridge {
         val cosyVoiceUrl: String? = null,
         val llm: LlmConfig? = null,
         val note: String? = null,
+        /** 已登录时的社区昵称（昵称 → 登录名 → id，都取不到就是 null） */
+        val userName: String? = null,
     )
 
     private data class Endpoint(val name: String, val url: String)
@@ -69,7 +71,7 @@ object JetDeskBridge {
     /** 只做纯本地判断，不发网络请求（用于状态展示）。 */
     fun describe(discovery: JetDeskDiscovery): SyncResult {
         val loggedIn = discovery.isLoggedIn()
-        return when (val state = discovery.state()) {
+        val result = when (val state = discovery.state()) {
             is DiscoveryState.Idle ->
                 SyncResult("未开始发现（登录后在捷兔桌面打开对应服务）", loggedIn, false)
 
@@ -97,6 +99,10 @@ object JetDeskBridge {
 
             is DiscoveryState.Connected -> connectedResult(state, loggedIn)
         }
+        if (!result.loggedIn) return result
+        // 已登录就把昵称带上，设置页状态行要显示「已登录：昵称」
+        val name = runCatching { discovery.session()?.user?.displayName }.getOrNull()
+        return result.copy(userName = name?.takeIf { it.isNotBlank() })
     }
 
     private fun connectedResult(state: DiscoveryState.Connected, loggedIn: Boolean): SyncResult {
@@ -107,7 +113,7 @@ object JetDeskBridge {
 
         val found = mutableListOf<String>()
         if (voiceTrace != null) found.add("VoiceTrace")
-        if (cosy != null) found.add("CosyVoice")
+        if (cosy != null) found.add("声音克隆服务")
 
         val device = state.backend.deviceName?.takeIf { it.isNotBlank() }
         val where = device ?: state.backend.name
@@ -126,7 +132,7 @@ object JetDeskBridge {
             connected = true,
             voiceTraceUrl = voiceTrace?.url,
             cosyVoiceUrl = cosy?.url,
-            note = if (cosy == null) "桌面上没有发现 CosyVoice（语音仍可用系统 TTS）" else null
+            note = if (cosy == null) "桌面上没有发现声音克隆服务（语音仍可用系统 TTS）" else null
         )
     }
 

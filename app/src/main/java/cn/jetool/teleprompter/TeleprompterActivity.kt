@@ -42,7 +42,7 @@ class TeleprompterActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var scrolling = false
     private var pxPerSec = 0f
     private var residualPx = 0f
-    private var speedProgress = 30
+    private var speedProgress = DEFAULT_SPEED_PROGRESS
 
     private lateinit var tts: TextToSpeech
     private var ttsReady = false
@@ -110,7 +110,7 @@ class TeleprompterActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tvScript.text = intent.getStringExtra(EXTRA_TEXT) ?: ""
 
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
-        val speed = prefs.getInt("speed", 30)
+        val speed = prefs.getInt("speed", DEFAULT_SPEED_PROGRESS)
         val font = prefs.getInt("font", 44)
         speedSeekBar.progress = speed
         fontSeekBar.progress = font
@@ -210,7 +210,10 @@ class TeleprompterActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun applySpeed(progress: Int, label: TextView) {
         speedProgress = progress
-        pxPerSec = progress / 100f * 240 * resources.displayMetrics.density
+        // 滚动速度按 dp/s 算：滑块 50% = 24dp/s，正好是旧版滑块 10% 的速度（旧版满格 240dp/s）。
+        // 旧版稍微滑一点就「飞」，是因为 10% 就有 24dp/s；现在把这条曲线整体压到 1/5，
+        // 50% 才是「中等」，100% 也只有旧版 20% 的速度（48dp/s ≈ 1.5 行/秒），够用不失控。
+        pxPerSec = progress / 100f * MAX_SCROLL_DP_PER_SEC * resources.displayMetrics.density
         label.text = getString(R.string.tv_speed_label, progress)
         if (progress == 0 && scrolling) {
             scrolling = false
@@ -476,6 +479,16 @@ class TeleprompterActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         private const val CONTROL_PANEL_HEIGHT_DP = 190
         private const val TICK_MS = 40L
         private const val SCROLL_IDLE_MS = 3000L
+
+        /**
+         * 提词滚动速度的标尺：滑块 100% = 48dp/s，也就是 50% = 24dp/s。
+         * 24dp/s 正是旧版滑块 10% 的速度（旧版满格 240dp/s），所以「中等 = 旧版 10%」。
+         * 提词弹层（TeleprompterOverlay）也用这两个常量，别各写各的。
+         */
+        const val MAX_SCROLL_DP_PER_SEC = 48f
+
+        /** 滑块出厂默认值：50% = 中等速度 */
+        const val DEFAULT_SPEED_PROGRESS = 50
         private const val MAX_UNIT_LEN = 80
         private const val MIN_CHUNK_LEN = 24
         private val sentenceRegex = Regex("[^。！？!?;；…]+[。！？!?;；…]?\\s*")

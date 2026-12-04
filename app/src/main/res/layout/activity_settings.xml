@@ -238,6 +238,23 @@
                 android:text="@string/settings_tts_hint"
                 android:textSize="12sp" />
 
+            <!-- 当前音色 + 音色管理入口（试听 / 克隆 / 删除都在那个页面） -->
+            <TextView
+                android:id="@+id/tvTtsVoice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/settings_voice_none"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnManageVoices"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/settings_voice_manage" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

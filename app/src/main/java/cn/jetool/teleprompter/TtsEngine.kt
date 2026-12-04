@@ -15,10 +15,12 @@ import java.util.concurrent.TimeUnit
  *
  * 两个引擎，设置里可以切换：
  * - `system`    ：系统内置 TTS（离线可用，跟读评分页的示范音也能导出成 wav）
- * - `cosyvoice` ：CosyVoice 服务（音色可选，需要后台在线）
+ * - `cosyvoice` ：音色管理包（app/libs/cosyvoice-voice-*.aar，见 [VoiceCenter]），
+ *                 音色可选、可克隆，需要后台服务在线
  *
  * 之所以要统一：提词播报页原来直接用 android.speech.tts，跟读评分页自己调 CosyVoice，
- * 两套配置、两个地址，容易对不上。现在只有 [KEY_ENGINE] + [KEY_COSY_BASE] 两个配置项。
+ * 两套配置、两个地址，容易对不上。现在只有 [KEY_ENGINE] + [KEY_COSY_BASE] + [KEY_VOICE]
+ * 三个配置项，CosyVoice 那一侧全部由 [VoiceCenter] 统一管。
  */
 object TtsEngine {
 
@@ -63,8 +65,8 @@ object TtsEngine {
     ): Result {
         val cfg = load(ctx)
         if (!forceSystem && cfg.useCosyVoice) {
-            val r = CosyVoiceClient.synthesize(cfg.cosyBase, text, cfg.voice, speed, out)
-            return if (r.ok) Result(true, r.value ?: 0) else Result(false, 0, r.error)
+            // 地址/口令/当前音色/分句/采样率全交给音色管理包（见 VoiceCenter）
+            return VoiceCenter.synthesizeToFile(ctx, text, speed, out)
         }
         return synthesizeWithSystem(ctx, text, speed, out)
     }
@@ -151,5 +153,5 @@ object TtsEngine {
     }
 
     fun engineLabel(engine: String): String =
-        if (engine == ENGINE_COSY) "CosyVoice" else "系统内置"
+        if (engine == ENGINE_COSY) "声音克隆服务" else "系统内置"
 }

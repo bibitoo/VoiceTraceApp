@@ -42,8 +42,10 @@
     <!-- 设置页 -->
     <string name="settings_title">设置</string>
     <string name="section_jetdesk">捷兔桌面联动</string>
-    <string name="jetdesk_hint">登录后可自动发现捷兔桌面上运行的播音训练服务与 CosyVoice，并把端口、桌面配置的大模型填入下面的输入框。</string>
+    <string name="jetdesk_hint">登录后可自动发现捷兔桌面上运行的播音训练服务与声音克隆服务，并把端口、桌面配置的大模型填入下面的输入框。</string>
     <string name="jetdesk_status_idle">未登录捷兔账号</string>
+    <string name="jetdesk_status_user">已登录：%1$s</string>
+    <string name="jetdesk_user_fallback">捷兔用户</string>
     <string name="btn_jetdesk_login">登录捷兔账号</string>
     <string name="btn_jetdesk_logout">退出登录</string>
     <string name="msg_jetdesk_logout">退出后不再自动同步捷兔桌面配置，已经填入的内容会保留。</string>
@@ -215,7 +217,7 @@
     <string name="readalong_title">跟读评分</string>
     <string name="readalong_btn_entry">跟读评分</string>
     <string name="readalong_section_script">稿件</string>
-    <string name="readalong_home_desc">用 CosyVoice 合成示范音，跟着读一遍，逐字打分：准确度 / 完整度 / 流利度 / 节奏 / 音量。</string>
+    <string name="readalong_home_desc">用声音克隆服务合成示范音（音色可换），跟着读一遍，逐字打分：准确度 / 完整度 / 流利度 / 节奏 / 音量。</string>
     <string name="readalong_home_btn">进入跟读评分</string>
     <string name="readalong_section_sentence">练习句子</string>
     <string name="readalong_text_hint">输入要跟读的句子，最多 300 字</string>
@@ -233,7 +235,7 @@
     <string name="readalong_btn_play_demo">播放示范</string>
     <string name="readalong_btn_play_mine">回放录音</string>
     <string name="readalong_demo_idle">点「生成示范」先听一遍标准读音</string>
-    <string name="readalong_demo_loading">正在用 CosyVoice 合成示范…</string>
+    <string name="readalong_demo_loading">正在用声音克隆服务合成示范…</string>
     <string name="readalong_demo_ready">示范 %1$.1f 秒（有效发声 %2$.1f 秒），点播放试听</string>
     <string name="readalong_demo_failed">示范生成失败：%1$s</string>
     <string name="readalong_demo_need_text">请先输入要跟读的句子</string>
@@ -344,11 +346,11 @@
     <!-- 跟读评分（接 VoiceTrace） -->
     <string name="readalong_need_vt_backend">还没配置 VoiceTrace 后台（设置 → 语音分析后台），无法评分</string>
     <string name="readalong_from_task">来自计划任务 #%1$d，评完会自动记为已完成</string>
-    <string name="readalong_tts_unavailable">音色加载失败：%1$s（检查设置里的 CosyVoice 地址）</string>
+    <string name="readalong_tts_unavailable">音色加载失败：%1$s（检查设置里的声音克隆服务地址）</string>
     <string name="readalong_logged">本次成绩已记入训练计划</string>
     <string name="readalong_rate_band">标准</string>
     <string name="readalong_voice_system">系统语音</string>
-    <string name="readalong_demo_idle_system">当前用系统内置 TTS 生成示范音（设置里可切 CosyVoice）</string>
+    <string name="readalong_demo_idle_system">当前用系统内置 TTS 生成示范音（设置里可切声音克隆服务）</string>
     <string name="tts_failed">朗读失败：%1$s</string>
 
     <!-- 训练计划 -->
@@ -418,12 +420,157 @@
     <string name="home_plan_entry">🗓 练声计划</string>
     <string name="home_tracking_entry">📈 今日与跟踪</string>
 
-    <!-- 设置：CosyVoice 地址 -->
-    <string name="section_tts">语音合成服务（CosyVoice）</string>
-    <string name="hint_tts_url">CosyVoice 地址（如 http://192.168.0.14:50000）</string>
+    <!-- 设置：声音克隆服务地址 -->
+    <string name="section_tts">语音合成服务（声音克隆服务）</string>
+    <string name="hint_tts_url">声音克隆服务地址（如 http://192.168.0.14:50000，可带 ?key=口令）</string>
     <string name="settings_tts_engine">合成引擎（App 内所有朗读与示范音都用它）</string>
     <string name="tts_engine_system">系统内置 TTS（离线可用）</string>
-    <string name="tts_engine_cosy">CosyVoice 服务（音色可选）</string>
+    <string name="tts_engine_cosy">声音克隆服务（音色可选、可克隆）</string>
     <string name="settings_tts_sync_hint">保存时会同步给语音分析后台，网页端「听标准」也用同一套引擎。</string>
     <string name="settings_tts_hint">只用于生成跟读示范音；评分与计划都在 VoiceTrace 后台。</string>
+
+    <!-- 音色管理（首页入口 + 设置页入口） -->
+    <string name="btn_voice_entry">🎤 音色管理</string>
+    <string name="settings_voice_manage">🎤 音色管理（试听 / 克隆 / 删除）</string>
+    <string name="settings_voice_none">当前音色：未选择</string>
+    <string name="settings_voice_current">当前音色：%1$s</string>
+
+    <!-- 音色管理页 -->
+    <string name="voice_title">音色管理</string>
+    <string name="voice_section_service">声音克隆服务</string>
+    <string name="voice_addr_hint">地址可手填「http://主机:端口」，也可带口令（http://主机:端口/?key=xxx）；保存后立即生效。</string>
+    <string name="voice_addr_placeholder">服务地址，如 http://192.168.0.14:50000</string>
+    <string name="voice_addr_save">保存</string>
+    <string name="voice_addr_none">当前地址：未设置（点「自动发现」找服务）</string>
+    <string name="voice_addr_value">当前地址：%1$s</string>
+    <string name="voice_addr_value_key">当前地址：%1$s（口令 %2$s）</string>
+    <string name="voice_addr_invalid">地址要以 http:// 或 https:// 开头</string>
+    <string name="voice_addr_saved">地址已更新：%1$s</string>
+    <string name="voice_addr_back_to_auto">已清空手填地址，下次刷新会重新自动发现</string>
+    <string name="voice_refresh">↻ 刷新音色</string>
+    <string name="voice_refreshing">刷新中…</string>
+    <string name="voice_discover">📡 自动发现</string>
+    <string name="voice_discovering">正在局域网内找服务…（约 6 秒）</string>
+    <string name="voice_discovered">已找到服务：%1$s</string>
+    <string name="voice_discover_none">局域网里没找到可用的声音克隆服务（%1$s 没通过探测），可手填地址</string>
+    <string name="voice_section_current">当前音色</string>
+    <string name="voice_engine_cosy">合成引擎：声音克隆服务（音色可选）</string>
+    <string name="voice_engine_system">合成引擎：系统内置 TTS（这里的音色选择不生效）</string>
+    <string name="voice_use_cosy">改用声音克隆服务播报</string>
+    <string name="voice_engine_switched">已切换到声音克隆服务</string>
+    <string name="voice_current_none">当前音色：未选择（合成时用服务默认音色）</string>
+    <string name="voice_current_value">当前音色：%1$s</string>
+    <string name="voice_current_set">已设为当前音色：%1$s</string>
+    <string name="voice_section_list">音色列表</string>
+    <string name="voice_list_loading">正在读取音色列表…</string>
+    <string name="voice_list_loaded">共 %1$d 个音色</string>
+    <string name="voice_list_count">共 %1$d 个音色 · 服务采样率 %2$d Hz</string>
+    <string name="voice_list_empty">服务里还没有音色</string>
+    <string name="voice_list_empty_guide">新装的服务没有音色是正常的：录一段 5~15 秒的参考音频，填上逐字文本，再点「开始克隆」。</string>
+    <string name="voice_badge_current">当前</string>
+    <string name="voice_badge_builtin">内置</string>
+    <string name="voice_badge_cloned">克隆</string>
+    <string name="voice_preview">试听</string>
+    <string name="voice_preview_stop">⏹ 停止</string>
+    <string name="voice_previewing">正在合成试听：%1$s…</string>
+    <string name="voice_preview_playing">试听中：%1$d KB · %2$d Hz</string>
+    <string name="voice_preview_stopped">已停止试听</string>
+    <string name="voice_preview_finished">试听结束</string>
+    <string name="voice_play_failed">播放失败：%1$s</string>
+    <string name="voice_set_current">设为当前</string>
+    <string name="voice_delete">删除</string>
+    <string name="voice_delete_title">删除音色</string>
+    <string name="voice_delete_message">删除「%1$s」？只删服务端这个音色，本地录音不受影响。</string>
+    <string name="voice_delete_confirm">删除</string>
+    <string name="voice_deleting">正在删除：%1$s…</string>
+    <string name="voice_deleted">已删除音色：%1$s</string>
+    <string name="voice_delete_failed">删除失败：%1$s</string>
+    <string name="voice_section_clone">克隆新音色</string>
+    <string name="voice_clone_hint">录一段 5~15 秒、安静环境下的朗读；越像你平时说话，合成越自然。</string>
+    <string name="voice_clone_name_hint">音色名（中英文 / 数字 / - / _，如 我的声音）</string>
+    <string name="voice_clone_text_hint">参考音频里说的那句话（逐字）</string>
+    <string name="voice_clone_text_hint2">这段文本必须和录音内容逐字一致，否则克隆出来会走音。</string>
+    <string name="voice_clone_action">开始克隆</string>
+    <string name="voice_clone_need_name">请先填音色名</string>
+    <string name="voice_clone_name_invalid">音色名只能用中英文、数字、- 和 _（空格与标点会被服务端丢掉）</string>
+    <string name="voice_clone_need_text">请填参考音频里说的那句话</string>
+    <string name="voice_clone_need_audio">请先录一段参考音频</string>
+    <string name="voice_cloning">正在克隆「%1$s」，首次可能要十几秒…</string>
+    <string name="voice_cloned">克隆成功，已设为当前音色：%1$s</string>
+    <string name="voice_clone_failed">克隆失败：%1$s</string>
+    <string name="voice_record_idle">参考音频：未录制</string>
+    <string name="voice_record_start">🎙 录参考音频</string>
+    <string name="voice_record_stop">⏹ 停止录音</string>
+    <string name="voice_record_stopping">处理中…</string>
+    <string name="voice_record_play">▶ 试听录音</string>
+    <string name="voice_record_ready">参考音频：%1$.1f 秒 · %2$d KB</string>
+    <string name="voice_recording">录音中… %1$.1f 秒 / 最长 %2$d 秒</string>
+    <string name="voice_record_too_short">录音太短，请重录（至少 1 秒）</string>
+    <string name="voice_record_failed">麦克风不可用（检查权限或是否被占用）</string>
+    <string name="voice_need_mic">需要麦克风权限才能录参考音频</string>
+    <string name="voice_status_idle">就绪</string>
+    <string name="voice_error_unknown">未知错误</string>
+
+    <!-- 跟读页：音色下拉改走音色管理包 -->
+    <string name="readalong_voice_empty">服务里还没有音色（去「音色管理」克隆一个）</string>
+    <string name="readalong_voice_selected">示范音音色已切换为：%1$s</string>
+
+    <!-- 数字人播报 -->
+    <string name="digital_title">数字人播报</string>
+    <string name="btn_digital_entry">🤖 数字人播报</string>
+    <string name="digital_home_desc">选好文稿和音色，数字人按顺序循环播报；可让大模型每轮从原稿重新整理，避免每次念得一样。</string>
+    <string name="digital_section_scripts">播报清单（勾选即加入队列）</string>
+    <string name="digital_section_order">播报顺序（播报中也能调）</string>
+    <string name="digital_order_hint">↑↓ 调顺序，下一篇按新顺序走；点「▶ 从这里播」会立刻打断当前这篇，改念指定那篇。</string>
+    <string name="digital_order_empty">队列是空的，先在上面勾选文稿</string>
+    <string name="digital_jump_short">▶ 从这里播</string>
+    <string name="digital_jump_switching">正在切到：%1$s</string>
+    <string name="digital_jump_switched">已中断并切到：%1$s</string>
+    <string name="digital_jump_started">已从「%1$s」开始播报</string>
+    <string name="digital_list_empty_running">播报清单被清空了，播报已结束</string>
+    <string name="digital_section_voice">音色</string>
+    <string name="digital_section_mode">播报方式</string>
+    <string name="digital_mode_plain">原文直读</string>
+    <string name="digital_mode_rewrite">每轮用大模型重新整理</string>
+    <string name="digital_mode_plain_hint">按文稿原文一字不改地播报。</string>
+    <string name="digital_mode_switched">已切换播报方式：%1$s（下一篇开始生效）</string>
+    <string name="digital_mode_rewrite_hint">每轮到这篇时，都从原稿重新生成一版再播；上一版只用来避免措辞重复，不会再被念到。</string>
+    <string name="digital_llm_missing">大模型还没配置（设置 → 大模型设置）；现在只能原文直读，或者先去配置。</string>
+    <string name="digital_scripts_empty">还没有文稿。先去「文稿管理」新建，或到「提词播报」写一篇。</string>
+    <string name="digital_scripts_go">去文稿管理</string>
+    <string name="digital_select_all">全选</string>
+    <string name="digital_clear_all">清空</string>
+    <string name="digital_refresh">↻ 刷新</string>
+    <string name="digital_selected_count">已选 %1$d 篇 · 循环播报，顺序按下面的列表</string>
+    <string name="digital_voice_loading">正在读取音色列表…</string>
+    <string name="digital_voice_loaded">共 %1$d 个音色 · 本次使用「%2$s」</string>
+    <string name="digital_voice_missing">原音色「%1$s」不在服务里，已改用「%2$s」</string>
+    <string name="digital_voice_system">系统内置音色</string>
+    <string name="digital_voice_system_hint">当前合成引擎是系统内置 TTS，音色不可选；到设置或音色管理页切换成「声音克隆服务」才能指定音色。</string>
+    <string name="digital_voice_none">服务里还没有音色，先去音色管理克隆一个。</string>
+    <string name="digital_voice_failed">读取音色失败：%1$s</string>
+    <string name="digital_voice_manage">音色管理</string>
+    <string name="digital_start">▶ 开始播报</string>
+    <string name="digital_stop">■ 停止</string>
+    <string name="digital_need_script">请先勾选至少一篇文稿</string>
+    <string name="digital_need_llm">「每轮重新整理」需要先配置大模型（设置 → 大模型设置）</string>
+    <string name="digital_started">已开始循环播报，共 %1$d 篇</string>
+    <string name="digital_stopped">已停止播报</string>
+    <string name="digital_stage_idle">待机中 · 选好文稿和音色后点「开始播报」</string>
+    <string name="digital_stage_round">第 %1$d 轮 · 第 %2$d/%3$d 篇</string>
+    <string name="digital_stage_rewriting">正在用大模型整理：%1$s…</string>
+    <string name="digital_stage_synthesizing">正在合成语音…</string>
+    <string name="digital_stage_speaking3">正在播报：%1$s（%2$d 字%3$s）</string>
+    <string name="digital_stage_speaking3_rewrite">正在播报：%1$s（%2$d 字%3$s · 本轮大模型整理版）</string>
+    <string name="digital_seg_progress"> · 第 %1$d/%2$d 段</string>
+    <string name="digital_llm_failed">大模型整理失败，本轮改读原文：%1$s</string>
+    <string name="digital_tts_failed">合成失败，先跳下一篇：%1$s</string>
+    <string name="digital_tts_fallback">声音克隆服务不可用，已临时改用系统 TTS 播报</string>
+    <string name="digital_now_text">本次播报内容（跟着播报滚动）</string>
+    <string name="digital_now_prompt">提词</string>
+    <string name="digital_prompt_empty">还没有可提词的内容，先勾选文稿或开始播报</string>
+    <string name="digital_now_expand">展开</string>
+    <string name="digital_now_collapse">收起</string>
+    <string name="digital_now_empty">（开始播报后，这里显示这一轮实际念的内容）</string>
+    <string name="digital_audio_busy">播放失败：%1$s</string>
 </resources>

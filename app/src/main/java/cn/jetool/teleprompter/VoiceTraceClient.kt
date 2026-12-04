@@ -12,7 +12,7 @@ import java.net.URLEncoder
  * VoiceTrace 后台客户端（所有训练业务都在这里）。
  *
  * 语音识别、评分、训练计划、执行跟踪都由 VoiceTrace 提供；
- * CosyVoice 只负责 TTS 示范音（见 [CosyVoiceClient]）。
+ * CosyVoice 只负责 TTS 示范音与音色管理（见 [VoiceCenter]，基于 app/libs 里的音色管理包）。
  *
  * 与 [AnalysisClient] 一致：HttpURLConnection + org.json，不引入新依赖，
  * 所有方法阻塞，需在工作线程调用。
@@ -295,21 +295,11 @@ object VoiceTraceClient {
 }
 
 /**
- * CosyVoice 能力服务客户端：只做 TTS 与音色列表。
- *
- * /tts 返回裸 PCM(s16le, 单声道) + 响应头 X-Sample-Rate，
- * 这里把它包成标准 WAV 落盘，方便 MediaPlayer 播放和时长解析。
+ * CosyVoice 地址工具（历史遗留）。**只保留地址规范化**：
+ * TTS / 音色列表 / 克隆 / 删除现在全部走音色管理包（见 [VoiceCenter]），
+ * 不要在这里再手写 `/tts`、`/voices` 请求——两套实现必然对不上（口令、采样率、分句）。
  */
 object CosyVoiceClient {
-
-    class Result<T>(val ok: Boolean, val value: T? = null, val error: String? = null) {
-        companion object {
-            fun <T> ok(v: T) = Result(true, v)
-            fun <T> fail(msg: String) = Result<T>(false, null, msg)
-        }
-    }
-
-    data class Voices(val model: String, val sampleRate: Int, val ids: List<String>, val defaultId: String)
 
     /** 只保留 scheme://host:port（同 AnalysisClient.normalizeBase） */
     fun normalizeBase(url: String): String {
@@ -325,112 +315,5 @@ object CosyVoiceClient {
         } catch (e: Exception) {
             raw.substringBefore('?').trimEnd('/')
         }
-    }
-
-    fun voices(base: String): Result<Voices> {
-        if (normalizeBase(base).isEmpty()) return Result.fail("未配置 CosyVoice 地址")
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(normalizeBase(base) + "/voices").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 6000
-                readTimeout = 10_000
-            }
-            val code = conn.responseCode
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            if (code !in 200..299) return Result.fail("HTTP $code")
-            val o = JSONObject(body)
-            val arr = o.optJSONArray("voices") ?: JSONArray()
-            val ids = (0 until arr.length()).mapNotNull { i ->
-                arr.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }
-            }
-            Result.ok(
-                Voices(
-                    model = o.optString("model", ""),
-                    sampleRate = o.optInt("sampleRate", 24000),
-                    ids = ids,
-                    defaultId = if (ids.contains("test")) "test" else ids.firstOrNull() ?: "",
-                )
-            )
-        } catch (e: Exception) {
-            Result.fail(e.message ?: "连接失败")
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
-    /** 合成示范音 → 写成 WAV，返回实际采样率 */
-    fun synthesize(
-        base: String,
-        text: String,
-        voice: String,
-        speed: Double,
-        out: File,
-    ): Result<Int> {
-        if (normalizeBase(base).isEmpty()) return Result.fail("未配置 CosyVoice 地址")
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(normalizeBase(base) + "/tts").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 10_000
-                readTimeout = 120_000
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
-            }
-            val form = listOf(
-                "tts_text" to text,
-                "voice" to voice,
-                "stream" to "0",
-                "speed" to speed.toString(),
-            ).joinToString("&") { (k, v) -> "$k=" + URLEncoder.encode(v, "UTF-8") }
-            conn.outputStream.use { it.write(form.toByteArray(Charsets.UTF_8)) }
-
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                return Result.fail("HTTP $code · " + err.take(200))
-            }
-            val sr = conn.getHeaderField("X-Sample-Rate")?.toIntOrNull() ?: 24000
-            val pcm = conn.inputStream.use { it.readBytes() }
-            if (pcm.size <= 2) return Result.fail("合成结果为空")
-
-            out.parentFile?.mkdirs()
-            out.outputStream().use { it.write(wrapWav(pcm, sr)) }
-            Result.ok(sr)
-        } catch (e: Exception) {
-            Result.fail(e.message ?: "合成失败")
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
-    /** 裸 PCM(s16le 单声道) 包成 44 字节头的标准 WAV */
-    private fun wrapWav(pcm: ByteArray, sampleRate: Int): ByteArray {
-        val header = ByteArray(44)
-        fun putInt(off: Int, v: Int) {
-            header[off] = (v and 0xFF).toByte()
-            header[off + 1] = ((v shr 8) and 0xFF).toByte()
-            header[off + 2] = ((v shr 16) and 0xFF).toByte()
-            header[off + 3] = ((v shr 24) and 0xFF).toByte()
-        }
-        fun putShort(off: Int, v: Int) {
-            header[off] = (v and 0xFF).toByte()
-            header[off + 1] = ((v shr 8) and 0xFF).toByte()
-        }
-        val dataLen = pcm.size
-        "RIFF".toByteArray(Charsets.US_ASCII).copyInto(header, 0)
-        putInt(4, 36 + dataLen)
-        "WAVE".toByteArray(Charsets.US_ASCII).copyInto(header, 8)
-        "fmt ".toByteArray(Charsets.US_ASCII).copyInto(header, 12)
-        putInt(16, 16)          // PCM 子块大小
-        putShort(20, 1)         // PCM
-        putShort(22, 1)         // 单声道
-        putInt(24, sampleRate)
-        putInt(28, sampleRate * 2)
-        putShort(32, 2)         // block align
-        putShort(34, 16)        // bits
-        "data".toByteArray(Charsets.US_ASCII).copyInto(header, 36)
-        putInt(40, dataLen)
-        return header + pcm
     }
 }

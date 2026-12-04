@@ -84,6 +84,13 @@
             android:label="@string/accent_title" />
 
         <activity
+            android:name=".BroadcastActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/digital_title"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" />
+
+        <activity
             android:name=".RoleplayActivity"
             android:launchMode="singleTop"
             android:exported="false"
@@ -138,6 +145,13 @@
             android:launchMode="singleTop"
             android:exported="false"
             android:label="@string/settings_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".VoiceActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:label="@string/voice_title"
             android:windowSoftInputMode="adjustResize" />
 
         <activity

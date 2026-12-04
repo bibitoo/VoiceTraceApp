@@ -25,6 +25,9 @@ class HomeActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java))
         }
         findViewById<Button>(R.id.btnHomeReadAlong).setOnClickListener { openReadAlong() }
+        findViewById<Button>(R.id.btnHomeDigital).setOnClickListener {
+            startActivity(Intent(this, BroadcastActivity::class.java))
+        }
         findViewById<Button>(R.id.btnHomePlans).setOnClickListener {
             startActivity(Intent(this, PlanActivity::class.java))
         }
@@ -54,6 +57,9 @@ class HomeActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnHomeRecordings).setOnClickListener {
             startActivity(Intent(this, RecordingsActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnHomeVoices).setOnClickListener {
+            startActivity(Intent(this, VoiceActivity::class.java))
         }
         findViewById<TextView>(R.id.btnHomeSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))

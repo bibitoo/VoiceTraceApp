@@ -55,11 +55,76 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `JetDeskBridge.kt` | 从发现候选里挑 VoiceTrace / CosyVoice 地址，并用社区 token 换桌面下发的大模型 |
 | `cn/jetool/jetdesk/discovery/` | 内嵌的捷兔应用发现组件源码（24 个文件，登录页 `JetDeskLoginActivity` 也是它） |
 | `ScriptStore.kt` / `RecordingStore.kt` | 文稿 / 录音本地存储 |
+| `VoiceCenter.kt` | **音色管理包唯一接入点**：地址/口令、当前音色、列表、合成落盘（详见「音色管理」一节） |
+| `VoiceActivity.kt` | 音色管理页：试听 / 设为当前 / 删除 / 录音克隆 / 改地址 |
 | `UiKit.kt` | **代码建 UI 的工具箱**：`UiKit.build()` 给出「紫色标题栏 + 可滚动内容 + 底部状态行」骨架 |
 | `TrainingActivity.kt` / `ReadAlongActivity.kt` / `AccentActivity.kt` / `CoachActivity.kt` / `PostureActivity.kt` / `MemoryActivity.kt` / `RoleplayActivity.kt` | 各训练页 |
 | `PlanActivity.kt` / `TrackingActivity.kt` / `TaskReporter.kt` | 练声计划（服务端）、执行跟踪、打卡上报 |
 | `WarmupActivity.kt` | 基础练声 · 每日22分钟（计划内容写死在文件内，不联网不录音）。字号存 `settings.warmupFontSize`（12–26sp，正文基准 14sp，整页按比例缩放）；综合应用固定《滕王阁序》全文按每段约200字切成 4 段（170/188/186/173 字，末段另附《滕王阁诗》56 字，共 229 字）选段，选段后存成文稿 `滕王阁序·第N段`、设为当前正文并跳 `AccentActivity` 评分；第四环节的 5 条绕口令同样带「用这段练发音」，存成文稿 `绕口令·①…`（两者共用 `WarmupActivity.scoreRow()` 与 `openAccent()`） |
 | `AudioMonitorEngine.kt` | 注意：文件里有**两个**顶层类（`WavWriter`、`AudioMonitorEngine`） |
+| `BroadcastActivity.kt` | **数字人播报页**：多篇文稿排队循环播报 + 指定音色 + 可选「每轮大模型重新整理」（详见「数字人播报」一节） |
+| `DigitalHumanView.kt` | 数字人形象：纯 Canvas 自绘半身主播（口型/眨眼/呼吸/电平条），`setMouth(0~1)` 驱动口型 |
+| `SpeechWave.kt` | 从合成出来的 WAV 解出 25fps 响度包络，播放时按 `currentPosition` 取帧做口型同步 |
+
+<!--
+2026-12-04 新增数字人播报。要点（改这页之前先看，容易踩）：
+- 页面注册照「加一个新页面」4 步：BroadcastActivity + strings + Manifest（singleTop + 锁 configChanges）+ 首页卡片（activity_home 里 btnHomeDigital）。
+- 队列是**实时**的：`selected`（LinkedHashMap，插入顺序=播报顺序）主线程改、工作线程读，所有读写走 `synchronized(listLock)`；
+  主循环每圈 `snapshot()` 一次，所以播报中勾选/取消/↑↓ 调序立刻生效——当前这篇念完，下一篇按**最新**顺序取。
+- 「下一篇」由 `lastFinishedId` 在最新列表里的位置 +1 决定；取不到（被删/到最后）就回到第一条并把轮次 +1。
+- 「▶ 从这里播」= 唯一的中断入口：`pendingJumpTo` + `interruptCurrentPlayback()`（releasePlayer + latch.countDown）。
+  主循环在整理后、合成后、播放返回后各查一次 `pendingJumpTo`，命中就丢掉当前结果转去目标篇。
+  注意：**合成中的 TTS 请求没法取消**（CosyVoice speakSync 是阻塞网络调用），所以正在合成时点切篇，
+  要等这次合成返回才会真正切换；播放中点切篇是立刻停声的。
+- 「每轮大模型重新整理」：输入永远是 `ScriptStore` 里的**原稿**；`lastVersions` 只作为 prompt 里的「反例」避免措辞重复，
+  不会拿来继续改写、也不会被当成本轮文本复用。LLM 失败/内容过短 → 退回原文直读并在底部状态行提示。
+- 音色走 `VoiceCenter`：下拉列表来自 `listBlockingWithRetry(false)`，选中即写 `ttsVoice`；开播时再落一次。
+  当前音色不在服务列表里（换机器/被删）会退回第一个并在提示里说明，不静默。
+- 播报不依赖任何数字人视频服务：形象是本机画的，口型来自我们自己合成的 WAV 包络（见 `SpeechWave`），
+  所以**不需要录音权限，也不吃 GPU**。想换成真视频数字人，替换 `DigitalHumanView` 即可，播放/队列逻辑不用动。
+- 底部状态行不要被「已开始循环播报」反复覆盖（会盖掉 LLM/合成失败提示）；错误只在出错时写一次。
+- 屏幕常亮（`FLAG_KEEP_SCREEN_ON`）；`onPause` 不停播，`onDestroy` 才停（返回/被回收都不留后台播放）。
+-->
+
+## 数字人播报（2026-12-04）
+
+首页「🤖 数字人播报」→ `BroadcastActivity`。设好队列，数字人用指定音色一篇接一篇念，念完从头循环。
+
+- **播什么**：勾选文稿即入队（顺序列表可 ↑↓ 调整）；两种方式二选一——
+  `原文直读`，或 `每轮用大模型重新整理`（每轮到某篇都从**原稿**重新生成一版再播，上一版只用来避免措辞重复）。
+- **播报中改队列**：勾选/取消、调顺序都即时生效，当前这篇念完再按新顺序走；
+  点某篇的「▶ 从这里播」= 打断当前稿，立刻从那篇开始（未开播时点它=指定起点直接开播）。
+- **音色**：下拉即当前音色（`settings.ttsVoice`，走 `VoiceCenter`）；系统 TTS 引擎下不可选并给提示。
+- **依赖**：TTS 走 `TtsEngine` → CosyVoice（失败自动兜底系统 TTS）；大模型走 `LlmClient` + 设置页的 `baseUrl/apiKey/model`。
+- **缓存**：合成临时文件写在 `cacheDir/digital/`，播完即删；配置存 `settings.digitalPlaylist`（逗号分隔 id，顺序即播报顺序）与 `settings.digitalRewrite`。
+- **正文提词**：「本次播报内容」是个滚动区——播放时按 `position/duration` 线性跟随（`followPlayback()`，在口型 ticker 里每 40ms 更新一次），
+  当前进度大致停在视口偏上 35% 处；手动滑动后 3 秒内不抢滚动（`promptHoldUntil`）。「展开 / 收起」把视口从 140dp 换到 380dp，
+  展开后整段常常一屏放得下，就不再滚动（`max<=0` 自然不滚）。
+- **全屏提词**：标题行的「提词」按钮 → `TeleprompterOverlay.showFollowing(...)`（盖在 decorView 上，不跳页、不打断播报）。
+  提词层多了一个 `Follow(text, progress)` 数据源：文字由播报当前稿提供（换篇自动换稿）、滚动按播放进度走，
+  所以速度条被隐藏、按钮是「暂停跟随 / 继续跟随」。没在播报时打开就用队列第一篇或 `lastText` 兜底。
+  ⚠️ `applySpeed()` 里更新「滚动速度」标签的分支要保留 `if (follow == null)`，否则跟随模式那行说明会被百分比覆盖。
+- **播报中切模式**：`onModeChanged()` 在 `running` 时直接改 `rewriteEnabled` 并调 `preparer.invalidate()`（代次 +1、清掉旧成品），
+  正在念的这一段不打断，下一篇按新模式重做。`AudioPreparer` 的缓存 key 带 `generation`，在途的旧模式结果会被丢弃——别把 generation 去掉。
+- **分段合成（2026-12-04 晚）**：一篇稿子先整理全文，再用 `splitIntoSegments()` 切成「最多 3 句 / 最多 90 字」一段；
+  `AudioPreparer` 按段合成（`done` 的 key = `articleKey#segIndex`），播第 i 段时第 i+1/i+2 段已经在做，
+  **长稿不用等整篇**（实测 204 字从「等 50 秒」变成 7 秒出声，段间无等待）。切段太大会回到长等待，太小会增加 TTS 请求数和段间换气。
+- **提词进度**：`followPlayback()` 现在按**字数**算（`curCharStart + 段内比例×curChars`）/`curTotalChars`，
+  比按整篇时间更贴，换段不跳字；`Prepared` 里的 `charStart/chars/totalChars` 就是给它用的，别只留总时长。
+
+### 音频流水线（2026-12-04 加，别改回「边播边合成」）
+
+播放线程只负责播，语音是后台线程**提前**做好的：
+
+- `BroadcastActivity.AudioPreparer`（线程 `digital-prepare`）按顺序准备「当前 + 后面 `PREFETCH_AHEAD=3` 篇」：
+  大模型整理 → TTS 合成 → 读 WAV 包络，成品放 `done`（key = `"轮次|文稿id"`），最多几段。
+- 主循环每篇开播前调 `preparer.plan(listOf(target to round) + upcoming(items, target, 3))` 刷新计划；
+  计划外的成品立刻删掉、失败的（`failed`）本轮不再重试。
+- **不要**把 `TtsEngine.synthesize` 再写回主循环：那样两篇之间就要干等一次完整合成（240 字的稿子要 50 秒以上）。
+- 冷启动/「短接长」仍会等：合成耗时约等于 0.5×音频时长，当前这篇只有十几秒、下一篇是几百字时，
+  下一段来不及做完，只能等它；同长度的连续节目基本无缝。
+- 停止/退出：`preparer.shutdown()` 停线程并删掉所有成品；开播时还会先清空 `cacheDir/digital`（进程被强杀会留垃圾）。
+- 临时占盘：最多 3 段 WAV（每段几 MB），播完即删，正常不会超过 ~30MB。
 
 ## 加一个新页面（照这个来）
 
@@ -91,6 +156,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - CosyVoice 的接口约定是**老版** `/voices`、`/tts`（裸 PCM + `X-Sample-Rate`）、`/voice/add`、`/voice/delete`，
   不是 `api.py` 的 `/api/*`。改服务端时两边都要照顾到（`runtime/python/fastapi/server.py` 才是三端共用的那套）。
 
+## 提词滚动速度（2026-12-04 重新标定，别随手改回去）
+
+- 滑块（`seekBar`，0–100）→ 滚动速度 `pxPerSec = progress / 100 * MAX_SCROLL_DP_PER_SEC * density`，
+  `MAX_SCROLL_DP_PER_SEC = 48f`（`TeleprompterActivity` 的 `companion object`，`TeleprompterOverlay` **复用这两个常量**，不要各写各的）。
+- 标定口径：**滑块 50% = 24dp/s，正好是旧版滑块 10% 的速度**（旧版满格 240dp/s）。用户反馈「稍微一滑就太快」，
+  所以把曲线整体压到 1/5：10% 才 4.8dp/s（几乎不动），100% 48dp/s（约 1.5 行/秒），够用不失控。
+- 出厂默认 `DEFAULT_SPEED_PROGRESS = 50`（中等）。老用户 `speed` 偏好里存的是旧刻度值，**没有做迁移**：
+  存的值会被当作新刻度直接生效（例如旧 30 → 现在 14.4dp/s，偏慢但可调）。
+- 同一滑块在「朗读」模式下还决定 TTS 语速（`0.6 + p/100*0.8`，50% = 1.0 倍），这条映射没跟着压，它对应的是真人语速，不是滚动。
+
 ## 返回栈（2026-11 修过，别改回去）
 
 - `HomeActivity` 是 `android:launchMode="singleTask"`：从桌面、其他 App、显式 `am start -n` 反复进入时只会复用同一个实例。原来用默认 `standard`，每拉起一次就叠一层一模一样的首页，表现为**要按两次（甚至更多次）返回才退出**。
@@ -111,6 +186,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   3. Android 11+ 包可见性：`<queries>` 里加社区包名（`com.jetdesk.community` / `cn.jetool.commune`）与两个 authority。
 - 共享登录入口：`TeleprompterApp.adoptSharedLoginIfAllowed()` 在冷启动与设置页 `onResume` 调用；用户主动「退出登录」写 `jetdeskSharedLoginOptOut=true` 并跳过 `discovery.start()`，下次启动不会再借社区登录态；点「登录捷兔账号」会清掉该标记（组件登录页随后自动复用共享会话，不出现账号密码表单）。
 - 设置页的「捷兔桌面联动」只允许出现：状态一行 + 登录 / 退出按钮。**不要**加社区地址、token、轮询间隔、探测超时、刷新发现、换模型配置这类开发者选项（组件文档的界面红线）。登录页用组件自带的 `JetDeskLoginActivity`，不要自己画。
+  状态行在已登录时以「已登录：昵称」开头（`JetDeskBridge.SyncResult.userName`，取自 `session.user.displayName`：昵称 → 登录名 → id；
+  这是 2026-12-04 加的，仍然只占那一行，没有新增控件）。
 - 自动填充链路：`Connected.candidates` 里按名字（训练 / CosyVoice）/ 端口（39300 / 50000）挑出两个后端 → 写 `analysisBaseUrl`、`ttsBaseUrl`；再带社区 token 调 VoiceTrace 的 `GET /jetdesk/models` 取 `models.llm` → 写 `baseUrl/apiKey/model`。正在编辑的输入框不覆盖。
 - ⚠️ **访问凭证只能用 `GET /vapi/user/user/info` 返回的 `data.token`（社区 JWT，三段 235 字符左右，5 天有效期），不能用同签名共享登录拿到的会话 token**（Casdoor JWE，五段 400+ 字符，几十分钟就过期）。2026-11-21 修的就是这个：`loginWithSharedSession` / `adoptSharedSessionIfNeeded` 现在统一走 `CommunityApi.userInfo()` 把会话换成 JWT 再落盘（`upgradeToCommunityJwt`），`SsoLoginManager.exchangeTicket` 换票后也再取一次 `user/info` 覆盖；`JetDeskDiscovery.isLoggedIn()` 只认三段 JWT，遇到旧版留下的五段会话直接清掉。**别再把 `discovery.session().token` 当成任意 token 用**——它不是长期凭证。
 - ⚠️ **入口地址可能带 `/?key=xxx`**：`Connected.candidates` 的 `baseUrl` 会带访问口令 query。拼 `/jetdesk/models` 前必须先 `AnalysisClient.normalizeBase()`，否则变成 `http://host:39300?key=xx/jetdesk/models`，打到首页 HTML 上，表现为「HTTP 200 但 `JSONException`」。`JetDeskBridge.fetchLlm()` 已加这层规范化，失败原因也按 401（分「账号/机器不匹配」「登录过期」）与 404（桌面没下发）分开提示，别再统一报「桌面还没有下发」。
@@ -125,3 +202,37 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - 音素诊断页（`AccentActivity`）页脚有一条**警告色**后台状态提示，由 `refreshBackendWarn()`（`onResume` 时刷新）控制三种状态：地址为空 → `accent_no_backend`；地址有值但 `AnalysisClient.health()` 探测失败 → `accent_backend_unreachable`（带地址与失败原因）；探测通过 → 隐藏。**只判断地址是否为空是不够的**（服务停了页面会显得一切正常），改这页时别把探测去掉、也别降级成普通提示色。
 - 「当前正文」是三个 key 联动：`currentScriptId`（指向 `ScriptStore` 里的文稿）+ `lastText`（草稿兜底）。音素诊断/陪练/背词页都按 `currentScriptId → lastText` 的顺序取稿，所以「设为当前正文」必须同时写这两个 key（见 `MainActivity.loadScript` 与 `WarmupActivity.openAccentFor`）。
 - **`ScriptsActivity` 有两类入口，别再用 `setResult + finish` 一刀切**：提词播报页用 `startActivityForResult` 打开（要拿 `EXTRA_NEW` / `EXTRA_SCRIPT_ID`），首页用 `startActivity` 直接打开（没人接结果）。后者若走 `setResult + finish`，表现就是「点新建文稿 / 设为当前文稿 → 直接退回首页，什么也没发生」。现在用 `callingActivity != null` 区分：有调用方回结果，没有就自己 `startActivity(MainActivity)`——新建传 `MainActivity.EXTRA_NEW_SCRIPT`，设为当前文稿则先写 `currentScriptId` + `lastText` 再进写稿页。
+
+## 音色管理（2026-11-22 接入音色管理包 AAR）
+
+App 里「列音色 / 试听 / 克隆 / 删除 / 选当前音色」全部来自 `app/libs/cosyvoice-voice-1.0.3.aar`
+（源码与文档：`/home/sunz/.jiuwenswarm/agent/workspace/work/音色管理包/`，README 里有完整接口表与真机验收记录）。
+
+- 依赖：`implementation(files("libs/cosyvoice-voice-1.0.3.aar"))`。**不要**写成 maven 坐标（没发布到任何仓库），
+  换版本时把 aar 一起替换并改这里的文件名。库 minSdk 21、零第三方依赖，清单会合并进 `INTERNET` + `ACCESS_NETWORK_STATE`；
+  明文 HTTP 本工程本来就放开了（`usesCleartextTraffic` + `network_security_config`），不需要额外改。
+- **`VoiceCenter.kt` 是唯一接入点**，规则只有两条：
+  1. 地址以 `settings.ttsBaseUrl` 为准（可以带 `/?key=xxx`，由库拆成基址 + `X-Access-Key`）。改动地址后必须调
+     `VoiceCenter.saveAddress()` / `applyAddress()`，库内地址才会跟着变；App 里没存过地址时**不要**钉默认值，
+     交给库的「内置默认 + 局域网发现」兜底。
+  2. 当前音色以 `settings.ttsVoice` 为准，统一走 `VoiceCenter.setCurrentVoice()`（同时写库与偏好两份）。
+     库自己还有一份 `cosyvoice_sdk` 偏好，**别绕过 VoiceCenter 直接写它**。
+- `TtsEngine.synthesize()` 的 cosyvoice 分支现在走 `VoiceCenter.synthesizeToFile()`（库的 `speakSync` + `toWavBytes()`）：
+  长文本由库按 300 字分句、采样率取响应头、默认 `stream=0`（`stream=1` 会 1.84 倍速、音调发尖）。系统 TTS 分支没动。
+- `VoiceActivity`（首页「🎤 音色管理」/ 设置页「音色管理」进入）：地址保存与自动发现、音色列表（当前/内置/克隆标记）、
+  试听（可停）、设为当前、删除（二次确认，内置不给入口）、克隆（页内 `AudioRecord` 16k 单声道 WAV + 逐字文本）。
+  克隆录音写在 `cacheDir/voice/`，不占用户录音目录。
+- 设置页只展示「当前音色」并提供跳转，改音色一律去音色页；`onResume` 会回读一次地址/引擎，避免 `onPause` 保存时把旧值写回去。
+- 跟读页的音色下拉：原来 `currentVoice()` 根本没人用（选了不生效），现在选中即写 `ttsVoice`，生成示范音前也会再落一次。
+
+### 接这个包踩到的坑（别再踩）
+
+- ⚠️ **库的「自动发现」要服务端有 `/api/discover`**。本机这套 50000 端口的老服务（`/voices`、`/tts`、`/voice/add`、`/voice/delete`）
+  **没有** `/api/discover`，所以 `discover()` 一定失败；App 侧本来就靠捷兔桌面下发/手填地址，这没问题，
+  但别指望「自动发现」能找到它。给用户的表现是「局域网里没找到可用的声音克隆服务」。
+- ⚠️ **发现失败时库仍会返回兜底地址（`CosyVoiceEndpoint.SOURCE_DEFAULT`）**，那不是找到服务。
+  音色页据此判断：`SOURCE_DEFAULT` 只提示、不落库，否则会把错地址钉死。
+- ⚠️ 克隆音色服务端返回的 `type` 仍是 `builtin`（只有 `deletable=true`），**内置/克隆一律按 `deletable` 判定**。
+- ⚠️ 服务端会把音色名里「字母数字与 `-` `_`」以外的字符全丢掉，所以页面先校验名字，避免克隆完 id 变了。
+- `ttsBaseUrl` 现在保留 `?key=`，但同步给 VoiceTrace 后台时必须 `CosyVoiceClient.normalizeBase()`（后台不吃 query）。
+- 库的所有异步回调都在主线程；`speakSync/listSync` 是阻塞的，只能在子线程调（`TtsEngine` 的调用方本来就是工作线程）。

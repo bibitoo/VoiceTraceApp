@@ -21,6 +21,8 @@ class TeleprompterApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 音色管理包（cosyvoice + 音色管理）：播报、跟读示范音、音色页都依赖这个单例
+        VoiceCenter.init(this)
         discovery.attach(this)
         // 用户主动退出过就不再自动开始发现：组件在刷新时会"补一次共享登录"，
         // 只要 start() 不调用，就不会把刚退掉的社区登录态又借回来。

@@ -31,6 +31,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var btnTestAnalysis: Button
     private lateinit var etTtsUrl: EditText
     private lateinit var spTtsEngine: Spinner
+    private lateinit var tvTtsVoice: TextView
     private lateinit var tvJetDeskStatus: TextView
     private lateinit var btnJetDeskLogin: Button
     private lateinit var btnJetDeskLogout: Button
@@ -87,6 +88,7 @@ class SettingsActivity : AppCompatActivity() {
         btnTestAnalysis = findViewById(R.id.btnTestAnalysis)
         etTtsUrl = findViewById(R.id.etTtsUrl)
         spTtsEngine = findViewById(R.id.spTtsEngine)
+        tvTtsVoice = findViewById(R.id.tvTtsVoice)
         tvJetDeskStatus = findViewById(R.id.tvJetDeskStatus)
         btnJetDeskLogin = findViewById(R.id.btnJetDeskLogin)
         btnJetDeskLogout = findViewById(R.id.btnJetDeskLogout)
@@ -133,6 +135,11 @@ class SettingsActivity : AppCompatActivity() {
 
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
         }
+        // 音色（试听 / 克隆 / 删除）都在独立页面，由音色管理包提供
+        findViewById<Button>(R.id.btnManageVoices).setOnClickListener {
+            startActivity(android.content.Intent(this, VoiceActivity::class.java))
+        }
+        refreshVoiceSummary()
 
         findViewById<android.view.View>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<Button>(R.id.btnSave).setOnClickListener {
@@ -198,15 +205,34 @@ class SettingsActivity : AppCompatActivity() {
                 if (spTtsEngine.selectedItemPosition == 1) TtsEngine.ENGINE_COSY
                 else TtsEngine.ENGINE_SYSTEM
             )
-            .putString(
-                TtsEngine.KEY_COSY_BASE,
-                CosyVoiceClient.normalizeBase(etTtsUrl.text.toString())
-                    .ifBlank { TtsEngine.DEFAULT_COSY_BASE }
-            )
+            // 整条保存（可能带 /?key=口令）：口令由音色管理包拆进 X-Access-Key，不能在这里丢掉
+            .putString(TtsEngine.KEY_COSY_BASE, etTtsUrl.text.toString().trim())
             .apply()
+
+        // 地址同时同步给音色管理包（库内会拆基址与口令），之后列表/合成/克隆都走它
+        VoiceCenter.saveAddress(this, etTtsUrl.text.toString())
+        refreshVoiceSummary()
 
         syncLlmToBackend()
         syncTtsToBackend()
+    }
+
+    /** 当前音色从音色管理包读：Settings 只展示，改（试听/克隆/删除）都去 [VoiceActivity] */
+    private fun refreshVoiceSummary() {
+        val voice = VoiceCenter.currentVoice(this)
+        tvTtsVoice.text = if (voice.isBlank()) {
+            getString(R.string.settings_voice_none)
+        } else {
+            getString(R.string.settings_voice_current, voice)
+        }
+        // 从音色页返回时地址/引擎可能已经改过，这里回读一次，免得 onPause 又把旧值写回去
+        val cfg = TtsEngine.load(this)
+        if (!etTtsUrl.hasFocus()) {
+            val shown = VoiceCenter.storedUrl(this)
+            if (shown != etTtsUrl.text.toString().trim()) etTtsUrl.setText(shown)
+        }
+        spTtsEngine.setSelection(if (cfg.useCosyVoice) 1 else 0, false)
+        etTtsUrl.isEnabled = cfg.useCosyVoice
     }
 
     // ---------------- 捷兔桌面联动 ----------------
@@ -227,6 +253,16 @@ class SettingsActivity : AppCompatActivity() {
      */
     private fun applyJetDesk(result: JetDeskBridge.SyncResult) {
         val status = buildString {
+            if (result.loggedIn) {
+                // 登录后先把「这是谁」说清楚：昵称 → 登录名 → 兜底文案（组件已经排好优先级）
+                append(
+                    getString(
+                        R.string.jetdesk_status_user,
+                        result.userName ?: getString(R.string.jetdesk_user_fallback)
+                    )
+                )
+                append(" · ")
+            }
             append(result.statusText)
             result.note?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
         }
@@ -246,7 +282,8 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         result.cosyVoiceUrl?.let { url ->
-            val shown = CosyVoiceClient.normalizeBase(url)
+            // 保留完整的入口地址（可能带 /?key=），口令要交给音色管理包
+            val shown = url.trim()
             if (shown.isNotBlank() && !etTtsUrl.hasFocus() &&
                 shown != etTtsUrl.text.toString().trim()
             ) {
@@ -298,7 +335,7 @@ class SettingsActivity : AppCompatActivity() {
             if (fromUrl.isNotBlank() && existing.isBlank()) e.putString("analysisToken", fromUrl)
         }
         result.cosyVoiceUrl?.let {
-            e.putString(TtsEngine.KEY_COSY_BASE, CosyVoiceClient.normalizeBase(it))
+            e.putString(TtsEngine.KEY_COSY_BASE, it.trim())
         }
         result.llm?.let { llm ->
             if (llm.baseUrl.isNotBlank()) e.putString("baseUrl", llm.baseUrl.trim())
@@ -306,6 +343,8 @@ class SettingsActivity : AppCompatActivity() {
             if (llm.model.isNotBlank()) e.putString("model", llm.model.trim())
         }
         e.apply()
+        // 桌面换了机器/端口：音色管理包那边立刻跟着换
+        VoiceCenter.applyAddress(this)
     }
 
     private fun confirmJetDeskLogout() {
@@ -332,7 +371,9 @@ class SettingsActivity : AppCompatActivity() {
         if (vt.isEmpty()) return
         val cfg = TtsEngine.load(this)
         thread(name = "tts-sync") {
-            val r = VoiceTraceClient.updateTtsSettings(vt, cfg.engine, cfg.cosyBase, cfg.voice)
+            // 后台只吃基址：`?key=` 是 App 侧口令，拼进后台的 URL 会变成 404
+            val base = CosyVoiceClient.normalizeBase(cfg.cosyBase)
+            val r = VoiceTraceClient.updateTtsSettings(vt, cfg.engine, base, VoiceCenter.currentVoice(this))
             if (!r.ok) {
                 android.util.Log.w("tts-sync", "同步 TTS 设置失败: ${r.error}")
             }
@@ -501,6 +542,8 @@ class SettingsActivity : AppCompatActivity() {
         jetdesk.addListener(jetdeskListener)
         // 装了捷兔社区 App（同签名）且已登录时，直接复用它的登录态
         (application as TeleprompterApp).adoptSharedLoginIfAllowed()
+        // 音色页可能改过地址/引擎/当前音色，回到设置页时回读一次
+        refreshVoiceSummary()
         syncJetDesk()
     }
 

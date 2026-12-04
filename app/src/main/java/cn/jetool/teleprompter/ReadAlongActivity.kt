@@ -19,6 +19,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StrikethroughSpan
 import android.view.Gravity
 import android.view.View
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -30,6 +31,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.jetool.cosyvoice.CosyVoiceException
+import com.jetool.cosyvoice.VoiceList
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -46,7 +49,7 @@ import kotlin.math.sqrt
  * 跟读评分（业务前端）。
  *
  * 分工：
- * - 示范音：CosyVoice `/tts`（纯 TTS 能力服务）
+ * - 示范音：音色管理包（见 [VoiceCenter]）把文本合成成 WAV，音色就是「当前音色」
  * - 评分：VoiceTrace `/api/readalong/score`（faster-whisper + 对齐，业务都在这边）
  * - 记入计划：评分请求带 task_id / plan_id，后台自动写执行跟踪
  *
@@ -103,6 +106,8 @@ class ReadAlongActivity : AppCompatActivity() {
     private lateinit var statusBar: TextView
 
     private var voiceIds = listOf<String>()
+    /** 恢复下拉选中项时置 true：避免把「程序设置」当成「用户改音色」 */
+    private var restoringVoiceSelection = false
     private var refFile: File? = null
     private var refDurationMs = 0L
     private var userFile: File? = null
@@ -217,6 +222,22 @@ class ReadAlongActivity : AppCompatActivity() {
         c.addView(labelledRow(getString(R.string.readalong_category), spCategory))
 
         spVoice = Spinner(this)
+        spVoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?, view: View?, position: Int, id: Long
+            ) {
+                if (restoringVoiceSelection) return
+                // 系统 TTS 模式下下拉里只有一项「系统内置」，那不是音色 id，别写进 ttsVoice
+                if (!ttsConfig().useCosyVoice) return
+                val picked = voiceIds.getOrNull(position) ?: return
+                if (picked == VoiceCenter.currentVoice(this@ReadAlongActivity)) return
+                // 选了就落成「当前音色」：示范音、提词播报、角色扮演都读同一个值
+                VoiceCenter.setCurrentVoice(this@ReadAlongActivity, picked)
+                tvDemoInfo.text = getString(R.string.readalong_voice_selected, picked)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
         c.addView(labelledRow(getString(R.string.readalong_voice), spVoice))
 
         spSpeed = Spinner(this).apply {
@@ -353,45 +374,68 @@ class ReadAlongActivity : AppCompatActivity() {
         tvDemoInfo.text = getString(R.string.readalong_demo_idle)
     }
 
-    // ---------------- 音色（CosyVoice） ----------------
+    // ---------------- 音色（音色管理包） ----------------
 
     private fun loadVoices() {
         val cfg = ttsConfig()
         if (!cfg.useCosyVoice) {
             voiceIds = listOf(getString(R.string.readalong_voice_system))
-            spVoice.adapter = ArrayAdapter(
-                this, android.R.layout.simple_spinner_item, voiceIds
-            ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
             spVoice.isEnabled = false
+            spVoice.adapter = voiceAdapter(voiceIds)
             tvDemoInfo.text = getString(R.string.readalong_demo_idle_system)
             return
         }
         spVoice.isEnabled = true
-        val base = cfg.cosyBase
+        // 读缓存即可（3 分钟）：进页面不该先卡一次网络，最新列表在音色管理页刷新
         thread(name = "ra-voices") {
-            val r = CosyVoiceClient.voices(base)
+            val outcome = try {
+                Result.success(VoiceCenter.listBlockingWithRetry(false))
+            } catch (e: CosyVoiceException) {
+                Result.failure<VoiceList>(e)
+            } catch (e: Exception) {
+                Result.failure<VoiceList>(e)
+            }
             ui.post {
-                if (!r.ok) {
-                    tvDemoInfo.text = getString(R.string.readalong_tts_unavailable, r.error ?: "")
-                    return@post
+                if (isFinishing || isDestroyed) return@post
+                outcome.onSuccess { list ->
+                    val ids = list.voices.map { it.id }
+                    if (ids.isEmpty()) {
+                        voiceIds = emptyList()
+                        spVoice.isEnabled = false
+                        spVoice.adapter = voiceAdapter(emptyList())
+                        tvDemoInfo.text = getString(R.string.readalong_voice_empty)
+                        return@onSuccess
+                    }
+                    voiceIds = ids
+                    val current = VoiceCenter.currentVoice(this@ReadAlongActivity)
+                    val fallback = list.firstUsable()?.id ?: ""
+                    val idx = listOf(current, fallback)
+                        .map { ids.indexOf(it) }
+                        .firstOrNull { it >= 0 } ?: 0
+                    // 换 adapter / setSelection 都会回调 onItemSelected(0)，那不代表用户改音色：
+                    // 全程用 restoringVoiceSelection 屏蔽，否则一进页面就把当前音色改成列表第一项
+                    restoringVoiceSelection = true
+                    spVoice.adapter = voiceAdapter(ids)
+                    spVoice.setSelection(idx, false)
+                    restoringVoiceSelection = false
+                }.onFailure { e ->
+                    val msg = (e as? CosyVoiceException)?.toUserMessage() ?: e.message.orEmpty()
+                    tvDemoInfo.text = getString(R.string.readalong_tts_unavailable, msg)
                 }
-                val v = r.value ?: return@post
-                voiceIds = v.ids
-                spVoice.adapter = ArrayAdapter(
-                    this, android.R.layout.simple_spinner_item, voiceIds
-                ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-                val idx = voiceIds.indexOf(v.defaultId)
-                if (idx >= 0) spVoice.setSelection(idx, false)
             }
         }
     }
+
+    private fun voiceAdapter(ids: List<String>) =
+        ArrayAdapter(this, android.R.layout.simple_spinner_item, ids)
+            .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
 
     private fun currentVoice(): String {
         val pos = spVoice.selectedItemPosition
         return if (pos in voiceIds.indices) voiceIds[pos] else ""
     }
 
-    // ---------------- 示范音（CosyVoice /tts） ----------------
+    // ---------------- 示范音（音色管理包 /tts） ----------------
 
     private fun generateDemo() {
         if (busy) return
@@ -404,6 +448,9 @@ class ReadAlongActivity : AppCompatActivity() {
         btnDemo.isEnabled = false
         tvDemoInfo.text = getString(R.string.readalong_demo_loading)
         statusBar.text = getString(R.string.readalong_demo_loading)
+
+        // 下拉里选中的音色立刻落成当前音色：TtsEngine 合成时读的就是它
+        currentVoice().takeIf { it.isNotBlank() }?.let { VoiceCenter.setCurrentVoice(this, it) }
 
         val speed = SPEED_VALUES[spSpeed.selectedItemPosition.coerceIn(0, SPEED_VALUES.size - 1)]
         val out = File(File(cacheDir, "readalong"), "ref_${System.currentTimeMillis()}.wav")

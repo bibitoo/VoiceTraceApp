@@ -30,8 +30,16 @@ import androidx.core.view.WindowInsetsControllerCompat
  */
 class TeleprompterOverlay private constructor(
     private val activity: Activity,
-    private val scriptText: String
+    private val scriptText: String,
+    private val follow: Follow? = null
 ) {
+
+    /**
+     * 「跟随播报」数据源：文字由 [text] 提供（换篇时自动换稿），
+     * 进度由 [progress] 提供（0~1，调用方用播放位置/总时长算）。
+     * 给了它就按进度滚，不再用「滚动速度」那条匀速曲线。
+     */
+    class Follow(val text: () -> String, val progress: () -> Float)
 
     companion object {
         private var active: TeleprompterOverlay? = null
@@ -40,6 +48,12 @@ class TeleprompterOverlay private constructor(
         @JvmStatic
         fun show(activity: Activity, text: String) {
             TeleprompterOverlay(activity, text).attach()
+        }
+
+        /** 数字人播报用：文字跟着播报走、滚动按播放进度走 */
+        @JvmStatic
+        fun showFollowing(activity: Activity, text: () -> String, progress: () -> Float) {
+            TeleprompterOverlay(activity, text(), Follow(text, progress)).attach()
         }
     }
 
@@ -60,6 +74,12 @@ class TeleprompterOverlay private constructor(
     private val tick = object : Runnable {
         override fun run() {
             if (!scrolling) return
+            val source = follow
+            if (source != null) {
+                followTick(source)
+                handler.postDelayed(this, FOLLOW_TICK_MS)
+                return
+            }
             residualPx += pxPerSec * TICK_MS / 1000f
             val whole = residualPx.toInt()
             if (whole > 0) {
@@ -73,6 +93,21 @@ class TeleprompterOverlay private constructor(
             }
             handler.postDelayed(this, TICK_MS)
         }
+    }
+
+    /** 跟随播报：换稿就换文字，滚动位置按进度比例算（当前进度停在视口偏上 35% 处） */
+    private fun followTick(source: Follow) {
+        val latest = source.text()
+        if (latest.isNotBlank() && latest != tvScript.text.toString()) {
+            tvScript.text = latest
+            scrollView.scrollTo(0, 0)
+        }
+        val child = scrollView.getChildAt(0) ?: return
+        val max = (child.height - scrollView.height).coerceAtLeast(0)
+        if (max <= 0) return
+        val frac = source.progress().coerceIn(0f, 1f)
+        val y = (child.height * frac - scrollView.height * 0.35f).toInt().coerceIn(0, max)
+        if (kotlin.math.abs(scrollView.scrollY - y) > 2) scrollView.scrollTo(0, y)
     }
 
     private fun attach() {
@@ -101,7 +136,13 @@ class TeleprompterOverlay private constructor(
 
         currentFont = prefs.getInt("font", 44)
         applyFont(currentFont)
-        applySpeed(prefs.getInt("speed", 30))
+        applySpeed(prefs.getInt("speed", TeleprompterActivity.DEFAULT_SPEED_PROGRESS))
+        if (follow != null) {
+            // 数字人播报进来就是「跟着播报滚」，不用手动点开始
+            scrolling = true
+            btnToggle.text = "暂停跟随"
+            handler.post(tick)
+        }
 
         root.isFocusableInTouchMode = true
         root.requestFocus()
@@ -157,11 +198,11 @@ class TeleprompterOverlay private constructor(
         scrollView.addView(tvScript)
         column.addView(scrollView)
 
-        controls = buildControls()
+        controls = buildControls(follow != null)
         column.addView(controls)
     }
 
-    private fun buildControls(): LinearLayout {
+    private fun buildControls(followMode: Boolean): LinearLayout {
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -205,7 +246,15 @@ class TeleprompterOverlay private constructor(
             ).also { it.topMargin = dp(8) }
         }
         labels.addView(
-            tagLabel("滚动速度", "滚动速度：" + prefs.getInt("speed", 30) + "%"),
+            if (followMode) {
+                // 跟随播报时滚动由音频进度决定，速度条没意义
+                tagLabel("滚动速度", "跟随播报自动滚动（换篇自动换稿）")
+            } else {
+                tagLabel(
+                    "滚动速度",
+                    "滚动速度：" + prefs.getInt("speed", TeleprompterActivity.DEFAULT_SPEED_PROGRESS) + "%"
+                )
+            },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
         labels.addView(
@@ -218,7 +267,7 @@ class TeleprompterOverlay private constructor(
         val bars = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         val speedBar = SeekBar(activity).apply {
             max = 100
-            progress = prefs.getInt("speed", 30)
+            progress = prefs.getInt("speed", TeleprompterActivity.DEFAULT_SPEED_PROGRESS)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     applySpeed(p)
@@ -241,9 +290,11 @@ class TeleprompterOverlay private constructor(
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-        bars.addView(speedBar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (!followMode) {
+            bars.addView(speedBar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
         bars.addView(fontBar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            .also { it.marginStart = dp(12) })
+            .also { if (!followMode) it.marginStart = dp(12) })
         panel.addView(bars)
         return panel
     }
@@ -273,8 +324,13 @@ class TeleprompterOverlay private constructor(
     }
 
     private fun applySpeed(progress: Int) {
-        pxPerSec = progress / 100f * 240 * activity.resources.displayMetrics.density
-        controls?.findViewWithTag<TextView>("滚动速度")?.text = "滚动速度：${progress}%"
+        // 与提词全屏页同一把标尺：50% = 24dp/s（旧版 10% 的速度），别在这里另写一个系数
+        pxPerSec = progress / 100f * TeleprompterActivity.MAX_SCROLL_DP_PER_SEC *
+            activity.resources.displayMetrics.density
+        // 跟随播报时这行写的是「跟随播报自动滚动」，别被百分比覆盖掉
+        if (follow == null) {
+            controls?.findViewWithTag<TextView>("滚动速度")?.text = "滚动速度：${progress}%"
+        }
         if (progress == 0 && scrolling) {
             scrolling = false
             btnToggle.text = "开始滚动"
@@ -283,9 +339,14 @@ class TeleprompterOverlay private constructor(
     }
 
     private fun toggleScroll() {
-        if (atBottom()) scrollView.scrollTo(0, 0)
+        if (follow == null && atBottom()) scrollView.scrollTo(0, 0)
         scrolling = !scrolling
-        btnToggle.text = if (scrolling) "暂停滚动" else "开始滚动"
+        btnToggle.text = when {
+            scrolling && follow != null -> "暂停跟随"
+            scrolling -> "暂停滚动"
+            follow != null -> "继续跟随"
+            else -> "开始滚动"
+        }
         if (scrolling) handler.post(tick) else handler.removeCallbacks(tick)
     }
 
@@ -301,6 +362,9 @@ class TeleprompterOverlay private constructor(
     private fun dp(v: Int): Int = (v * activity.resources.displayMetrics.density).toInt()
 
     private val TICK_MS = 40L
+
+    /** 跟随播报时的刷新间隔（比匀速滚动略慢一点也够顺，省点电） */
+    private val FOLLOW_TICK_MS = 80L
     private val MIN_FONT = 20
     private val MAX_FONT = 80
     private val PRIMARY_COLOR = 0xFF6A1B9A.toInt()

@@ -46,6 +46,10 @@ android {
 }
 
 dependencies {
+    // 音色管理包（cosyvoice-voice）：零第三方依赖的 AAR，含发现/列表/克隆/删除/试听/合成。
+    // 只给文件不给仓库（没有发布到任何 maven），接入说明见 ../../音色管理包/README.md。
+    implementation(files("libs/cosyvoice-voice-1.0.3.aar"))
+
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
