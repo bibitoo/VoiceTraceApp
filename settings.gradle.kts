@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "口播训练"
+rootProject.name = "SpeakCoach"
 include(":app")
