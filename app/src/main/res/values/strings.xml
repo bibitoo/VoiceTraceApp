@@ -556,6 +556,10 @@
     <string name="digital_need_llm">「每轮重新整理」需要先配置大模型（设置 → 大模型设置）</string>
     <string name="digital_started">已开始循环播报，共 %1$d 篇</string>
     <string name="digital_stopped">已停止播报</string>
+    <string name="digital_pause">⏸ 暂停</string>
+    <string name="digital_resume">▶ 继续</string>
+    <string name="digital_paused">已暂停，点「继续」从当前这句重新念</string>
+    <string name="digital_resumed">已继续播报</string>
     <string name="digital_stage_idle">待机中 · 选好文稿和音色后点「开始播报」</string>
     <string name="digital_stage_round">第 %1$d 轮 · 第 %2$d/%3$d 篇</string>
     <string name="digital_stage_rewriting">正在用大模型整理：%1$s…</string>

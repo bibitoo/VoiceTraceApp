@@ -114,6 +114,7 @@ class BroadcastActivity : AppCompatActivity() {
     private lateinit var rbRewrite: RadioButton
     private lateinit var tvModeHint: TextView
     private lateinit var btnStart: Button
+    private lateinit var btnPause: Button
     private lateinit var btnStop: Button
     private lateinit var tvStatus: TextView
 
@@ -129,6 +130,8 @@ class BroadcastActivity : AppCompatActivity() {
     // 播报状态
     @Volatile private var running = false
     @Volatile private var stopRequested = false
+    /** 暂停：停止当前这句的播放；恢复后从这一句开头重新念（不跳句、不整篇重来） */
+    @Volatile private var paused = false
     @Volatile private var rewriteEnabled = false
 
     /** 正在念的文稿 id；主线程据此在顺序列表里打标记 */
@@ -297,8 +300,13 @@ class BroadcastActivity : AppCompatActivity() {
         // ---- 控制 ----
         val ctrl = UiKit.hbox(this)
         btnStart = UiKit.smallButton(this, getString(R.string.digital_start)) { startBroadcast() }
+        btnPause = UiKit.smallButton(this, getString(R.string.digital_pause)) { togglePause() }
         btnStop = UiKit.smallButton(this, getString(R.string.digital_stop)) { stopBroadcast() }
-        ctrl.addView(btnStart, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        ctrl.addView(btnStart, third)
+        ctrl.addView(btnPause, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = UiKit.dp(this@BroadcastActivity, 8)
+        })
         ctrl.addView(btnStop, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginStart = UiKit.dp(this@BroadcastActivity, 8)
         })
@@ -564,6 +572,36 @@ class BroadcastActivity : AppCompatActivity() {
         if (!::btnStart.isInitialized) return
         btnStart.isEnabled = !running && snapshot().isNotEmpty()
         btnStop.isEnabled = running
+        if (::btnPause.isInitialized) {
+            btnPause.isEnabled = running
+            btnPause.text = getString(if (paused) R.string.digital_resume else R.string.digital_pause)
+        }
+    }
+
+    /** 暂停 / 继续。暂停后继续时从当前这一句的开头重新念。 */
+    private fun togglePause() {
+        if (!running) return
+        if (paused) {
+            paused = false
+            ui {
+                avatar.setSpeaking(true)
+                tvStatus.text = getString(R.string.digital_resumed)
+                updateButtons()
+            }
+        } else {
+            paused = true
+            try {
+                player?.pause()
+            } catch (_: Exception) {
+            }
+            playLatch?.countDown()      // 让工作线程立即从 await 返回，识别为「暂停」
+            ui {
+                avatar.setSpeaking(false)
+                avatar.setMouth(0f)
+                tvStatus.text = getString(R.string.digital_paused)
+                updateButtons()
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 音色
@@ -1019,6 +1057,7 @@ class BroadcastActivity : AppCompatActivity() {
 
         running = true
         stopRequested = false
+        paused = false
         rewriteEnabled = rewrite
         nowTextRaw = ""
         lastProgressFrac = 0f
@@ -1254,6 +1293,7 @@ class BroadcastActivity : AppCompatActivity() {
     private fun stopBroadcast() {
         if (!running) return
         stopRequested = true
+        paused = false
         running = false
         pendingJumpTo = null
         interruptCurrentPlayback()
@@ -1290,7 +1330,34 @@ class BroadcastActivity : AppCompatActivity() {
      *
      * 返回 true 表示正常播完；被打断/出错返回 false。
      */
+    private enum class PlayOutcome { COMPLETED, PAUSED, ABORTED }
+
+    /**
+     * 播放一个合成好的 WAV 并阻塞到播完（工作线程调用）。
+     *
+     * 暂停语义：点暂停立刻打断本次播放；恢复后**从这一句的开头重新念**，
+     * 既不跳到下一句，也不回到整篇开头。停止/跳播会立即返回 false。
+     */
     private fun playBlocking(file: File, wave: SpeechWave?): Boolean {
+        while (true) {
+            if (stopRequested || pendingJumpTo != null) return false
+            if (paused) {
+                try {
+                    Thread.sleep(120)
+                } catch (_: InterruptedException) {
+                    return false
+                }
+                continue
+            }
+            when (playOnce(file, wave)) {
+                PlayOutcome.COMPLETED -> return true
+                PlayOutcome.PAUSED -> continue      // 恢复后重播本句（从头）
+                PlayOutcome.ABORTED -> return false
+            }
+        }
+    }
+
+    private fun playOnce(file: File, wave: SpeechWave?): PlayOutcome {
         val latch = CountDownLatch(1)
         playLatch = latch
         var completed = false
@@ -1304,7 +1371,7 @@ class BroadcastActivity : AppCompatActivity() {
                 val mp = MediaPlayer()
                 mp.setDataSource(file.absolutePath)
                 mp.setOnPreparedListener {
-                    if (stopRequested) {
+                    if (stopRequested || paused) {
                         latch.countDown()
                         return@setOnPreparedListener
                     }
@@ -1335,7 +1402,11 @@ class BroadcastActivity : AppCompatActivity() {
         } catch (_: InterruptedException) {
         }
         playLatch = null
-        return completed
+        return when {
+            completed -> PlayOutcome.COMPLETED
+            paused -> PlayOutcome.PAUSED
+            else -> PlayOutcome.ABORTED
+        }
     }
 
     private fun startMouthTicker(wave: SpeechWave?) {
